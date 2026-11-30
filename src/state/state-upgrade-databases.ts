@@ -145,7 +145,7 @@ export async function discoverDatabases(
     const inspect = (readable: string) => {
       using db = openNodeSqliteDatabase(readable, { readOnly: true });
       return {
-        engine: readEngineAnchorIdentity(db, pathname).engine,
+        anchor: readEngineAnchorIdentity(db, pathname),
         version: readVersion(db, kind),
         minReader:
           kind === "state"
@@ -197,9 +197,9 @@ export async function discoverDatabases(
       retainedAgentIds = image.state.retainedIds;
       registeredAgents = image.state.registered;
     }
-    const { engine } = image;
-    if (engine === "postgres") {
-      const physical = await inspectPostgresUpgrade(pathname, config);
+    const { anchor } = image;
+    if (anchor.engine === "postgres") {
+      const physical = await inspectPostgresUpgrade(anchor, config);
       if (kind === "state") {
         retainedAgentIds = new Set(physical.retainedAgentIds);
         registeredAgents = physical.registeredAgentDatabases.map((entry) => ({
@@ -213,7 +213,7 @@ export async function discoverDatabases(
         path: pathname,
         version: physical.version,
         minReader: physical.minReader,
-        engine,
+        engine: anchor.engine,
         postgres: { namespace: physical.namespace, physicalBytes: physical.physicalBytes },
       });
     } else {
@@ -223,7 +223,7 @@ export async function discoverDatabases(
         path: pathname,
         version: image.version,
         minReader: image.minReader,
-        engine,
+        engine: anchor.engine,
       });
     }
   };

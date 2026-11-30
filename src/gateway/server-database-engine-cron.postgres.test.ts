@@ -752,9 +752,7 @@ describe.skipIf(!connection)("Gateway PostgreSQL cron lifecycle", () => {
 
   it(
     "recovers completed and interrupted one-shots after their Gateway process is killed",
-    // Each boot has its own 60s readiness deadline. Leave room for both boots and the runs;
-    // the phase deadlines below, not this last-resort test guard, bound missing events.
-    { timeout: 240_000 },
+    { timeout: 90_000 },
     async ({ signal }) => {
       const phaseSignal = (ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
       await using resources = new AsyncDisposableStack();
