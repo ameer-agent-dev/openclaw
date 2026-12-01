@@ -188,6 +188,7 @@ plugins.slots.memory
 profile.accessDetails
 profile.adminAccess
 profile.avatar
+profile.channelAccounts
 profile.discord
 profile.displayName
 profile.gitCoauthor
