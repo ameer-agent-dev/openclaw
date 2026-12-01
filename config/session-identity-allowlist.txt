@@ -775,7 +775,6 @@ src/gateway/cron-stream-sandbox-authority.ts	4
 src/gateway/cron-stream-sandbox.ts	1
 src/gateway/dashboard-session-title.ts	6
 src/gateway/desktop/computer-service.ts	2
-src/gateway/event-web-push.ts	2
 src/gateway/exec-approval-manager.ts	2
 src/gateway/exec-approval-participation.ts	1
 src/gateway/gateway-codex-harness.command-evidence.live-helpers.ts	1
