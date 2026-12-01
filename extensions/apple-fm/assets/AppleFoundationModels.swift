@@ -96,13 +96,14 @@ private func dynamicSchema(_ schema: [String: Any], name: String) throws -> Dyna
         "pattern",
         "additionalProperties",
         "$schema",
+        "$id",
         "x-order",
     ]
     if let key = schema.keys.sorted().first(where: { !supported.contains($0) }) {
         throw BridgeError("Unsupported schema keyword \(key) in \(name)")
     }
     if let alternatives = schema["anyOf"] {
-        let annotations: Set = ["anyOf", "title", "description", "default", "$schema"]
+        let annotations: Set = ["anyOf", "title", "description", "default", "$schema", "$id"]
         guard schema.keys.allSatisfy(annotations.contains),
               let alternatives = alternatives as? [[String: Any]], !alternatives.isEmpty
         else { throw BridgeError("Unsupported combined anyOf schema: \(name)") }
