@@ -871,8 +871,13 @@ async function applyChatEvent(payload) {
 
 function applyRecoveredReply(result) {
   if ((activeReply?.terminalState && !activeReply.textIncomplete) || result.status !== "ok") return;
-  if (!Array.isArray(result.recoveredMessages) || result.recoveredMessages.length === 0) {
+  if (!Array.isArray(result.recoveredMessages)) {
     throw new Error("The completed reply could not be recovered.");
+  }
+  if (result.recoveredMessages.length === 0) {
+    // Native recovery confirmed silence. A silent final carries no replacement text.
+    applyChatEvent({ ...result, state: "final" });
+    return;
   }
   const content = [];
   for (const message of result.recoveredMessages) {

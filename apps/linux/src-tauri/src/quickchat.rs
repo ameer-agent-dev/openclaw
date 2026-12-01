@@ -361,9 +361,19 @@ impl QuickChatState {
             let mut older = page.messages;
             older.append(&mut messages);
             messages = older;
-            if let Some(recovered) = recovered_reply_messages(&messages, &identity.idempotency_key)?
+            if let Some(recovered) = reply_recovery_candidate(&messages, &identity.idempotency_key)?
             {
-                return Ok(recovered);
+                if !recovered.is_empty()
+                    || gateway
+                        .confirm_silent_reply(
+                            identity.idempotency_key.clone(),
+                            identity.gateway_generation,
+                        )
+                        .await?
+                {
+                    return Ok(recovered);
+                }
+                break;
             }
             if !has_more {
                 break;
@@ -671,7 +681,7 @@ fn is_completed_history_reply(message: &Value) -> bool {
         })
 }
 
-fn recovered_reply_messages(messages: &[Value], key: &str) -> Result<Option<Vec<Value>>, String> {
+fn reply_recovery_candidate(messages: &[Value], key: &str) -> Result<Option<Vec<Value>>, String> {
     let mut ordered = messages
         .iter()
         .map(|message| recovery_position(message).map(|position| (position, message)))
@@ -758,7 +768,17 @@ fn recovered_reply_messages(messages: &[Value], key: &str) -> Result<Option<Vec<
         }
     }
     let completed = recovered.last().is_some_and(is_completed_history_reply);
-    Ok(completed.then_some(recovered))
+    // An exact user turn without assistant records is a candidate for a silent final.
+    // Only agent.wait can distinguish it from a missing reply.
+    let needs_receipt = identities.is_empty()
+        && anchor.is_some_and(|(anchor, _)| {
+            ordered
+                .iter()
+                .skip_while(|(position, _)| position.raw_seq <= anchor.raw_seq)
+                .take_while(|(_, message)| message["role"] != "user")
+                .all(|(_, message)| message["role"] != "assistant")
+        });
+    Ok((completed || needs_receipt).then_some(recovered))
 }
 
 fn resolve_selected_agent(
@@ -1481,6 +1501,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cached_silent_run_completes_without_an_assistant_history_record() {
+        let mut fixture = RpcFixture::new().await;
+        let state = QuickChatState::new(true);
+        let send = start_send(&state, &fixture, "finish silently");
+        answer_catalog(&mut fixture).await;
+        let (request, reply) = fixture.request("chat.send").await;
+        let key = request["params"]["idempotencyKey"].as_str().unwrap();
+        reply
+            .send(Ok(json!({"runId": key, "status": "ok"})))
+            .unwrap();
+        fixture
+            .request("chat.history")
+            .await
+            .1
+            .send(Ok(history_page(
+                json!([history_anchor(key, 1)]),
+                "physical",
+                false,
+                None,
+            )))
+            .unwrap();
+        let (wait, reply) = fixture.request("agent.wait").await;
+        assert_eq!(wait["params"]["runId"], key);
+        reply
+            .send(Ok(
+                json!({"runId": key, "status": "ok", "terminalReply": {"disposition": "silent"}}),
+            ))
+            .unwrap();
+        assert!(send
+            .await
+            .unwrap()
+            .unwrap()
+            .recovered_messages
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
     async fn stop_receipt_finishes_the_send_without_starting_a_reply() {
         for (aborted, run_ids) in [(true, vec!["another-run"]), (false, vec![])] {
             let mut fixture = RpcFixture::new().await;
@@ -1975,7 +2033,7 @@ mod tests {
             message["content"] = json!("answer");
             message["stopReason"] = json!("stop");
             assert_eq!(
-                recovered_reply_messages(
+                reply_recovery_candidate(
                     &[history_anchor(key, 1), history_record(message, 3)],
                     key
                 )
@@ -1995,7 +2053,7 @@ mod tests {
             let mut message = identity;
             message["role"] = json!("assistant");
             message["content"] = json!("must not recover");
-            let result = recovered_reply_messages(
+            let result = reply_recovery_candidate(
                 &[history_anchor(key, 1), history_record(message, 3)],
                 key,
             );
@@ -2024,18 +2082,18 @@ mod tests {
         }
         messages.push(messages[1].clone());
         assert_eq!(
-            recovered_reply_messages(&messages, key)
+            reply_recovery_candidate(&messages, key)
                 .unwrap()
                 .unwrap()
                 .len(),
             4
         );
         messages[5]["content"] = json!("conflicting overlap");
-        assert!(recovered_reply_messages(&messages, key)
+        assert!(reply_recovery_candidate(&messages, key)
             .unwrap_err()
             .contains("conflicting"));
         for reason in ["display-cap", "oversized"] {
-            assert!(recovered_reply_messages(&[history_anchor(key, 1), history_record(json!({
+            assert!(reply_recovery_candidate(&[history_anchor(key, 1), history_record(json!({
                 "role": "assistant", "content": "[chat.history omitted: message too large]",
                 "__openclaw": {"idempotencyKey": key, "truncated": true, "reason": reason},
             }), 3)], key).unwrap_err().contains("truncated"));
@@ -2193,6 +2251,12 @@ mod tests {
                 _ => {}
             }
             reply.send(Ok(older)).unwrap();
+        }
+        if case == "before-anchor" {
+            let (_, reply) = fixture.request("agent.wait").await;
+            reply
+                .send(Ok(json!({"runId": "other-run", "status": "ok", "terminalReply": {"disposition": "silent"}})))
+                .unwrap();
         }
         let result = tokio::select! {
             result = &mut send => result.unwrap(),

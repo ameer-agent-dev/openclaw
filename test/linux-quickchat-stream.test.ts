@@ -644,6 +644,18 @@ test("widget URLs stay inside the capability-scoped Canvas host", () => {
   }
 });
 
+test("a confirmed silent retry finishes the reply and unlocks the next draft", async () => {
+  const harness = readyHarness("Finish silently");
+  const retry = harness.send(false);
+  harness.event("silent-run", "delta", { message: { role: "assistant", content: "Working." } });
+  harness.resolveSend({ ...chatTarget("silent-run"), status: "ok", recoveredMessages: [] });
+  await retry;
+  await harness.advanceTime(450);
+  expectState(harness, { draft: "", replyText: "Working.", thinking: false });
+  harness.setMessage("Next draft");
+  expectState(harness, { sendDisabled: false });
+});
+
 test("a cached terminal retry presents the recovered reply and unlocks without another event", async () => {
   const harness = readyHarness("recover my reply");
   const first = harness.send(false);
